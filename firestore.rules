@@ -1,0 +1,211 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPersona(personaId) {
+      return personaId in ['general', 'engineer', 'tutor', 'writer', 'custom'];
+    }
+
+    function isValidModel(modelName) {
+      return modelName in ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+    }
+
+    function isValidSession(data, userId) {
+      return data.userId == userId &&
+        data.userId is string &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.pinned is bool &&
+        data.personaId is string && isValidPersona(data.personaId) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data, userId) {
+      return data.userId == userId &&
+        data.userId is string &&
+        data.role in ['user', 'model'] &&
+        data.content is string && data.content.size() <= 50000 &&
+        data.attachmentNames is list && data.attachmentNames.size() <= 10 &&
+        (data.attachmentNames.size() == 0 || (data.attachmentNames[0] is string && data.attachmentNames[0].size() <= 200)) &&
+        (!('modelUsed' in data) || data.modelUsed == null || (data.modelUsed is string && data.modelUsed.size() <= 80)) &&
+        (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 500)) &&
+        (!('actionJson' in data) || data.actionJson == null || (data.actionJson is string && data.actionJson.size() <= 4000)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.userId == userId &&
+        data.userId is string &&
+        data.darkMode is bool &&
+        data.modelName is string && isValidModel(data.modelName) &&
+        data.temperature is number && data.temperature >= 0 && data.temperature <= 2 &&
+        data.maxOutputTokens is int && data.maxOutputTokens >= 512 && data.maxOutputTokens <= 8192 &&
+        data.personaId is string && isValidPersona(data.personaId) &&
+        data.customSystemInstruction is string && data.customSystemInstruction.size() <= 2000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNote(data, userId) {
+      return data.userId == userId &&
+        data.userId is string &&
+        data.kind in ['note', 'todo'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.body is string && data.body.size() <= 10000 &&
+        data.completed is bool &&
+        data.pinned is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidContact(data, userId) {
+      return data.userId == userId &&
+        data.userId is string &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.nickname is string && data.nickname.size() <= 40 &&
+        data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 20 &&
+        data.phone.matches('^[0-9]+$') &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/sessions/{sessionId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(sessionId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(sessionId) &&
+        incoming().keys().hasAll(['userId', 'title', 'pinned', 'personaId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'pinned', 'personaId', 'createdAt', 'updatedAt']) &&
+        isValidSession(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(sessionId) &&
+        isValidSession(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'pinned', 'personaId', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(sessionId);
+
+      match /messages/{messageId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(sessionId) &&
+          isValidId(messageId) &&
+          incoming().keys().hasAll(['userId', 'role', 'content', 'attachmentNames', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'role', 'content', 'attachmentNames', 'modelUsed', 'errorMessage', 'actionJson', 'createdAt', 'updatedAt']) &&
+          isValidMessage(incoming(), userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId));
+
+        allow update: if isOwner(userId) &&
+          isValidId(sessionId) &&
+          isValidId(messageId) &&
+          isValidMessage(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().role == existing().role &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['content', 'modelUsed', 'errorMessage', 'actionJson', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+      }
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(prefId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(prefId) &&
+        incoming().keys().hasAll([
+          'userId', 'darkMode', 'modelName', 'temperature', 'maxOutputTokens',
+          'personaId', 'customSystemInstruction', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'darkMode', 'modelName', 'temperature', 'maxOutputTokens',
+          'personaId', 'customSystemInstruction', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPreferences(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(prefId) &&
+        isValidPreferences(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'darkMode', 'modelName', 'temperature', 'maxOutputTokens',
+          'personaId', 'customSystemInstruction', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(prefId);
+    }
+
+    match /users/{userId}/notes/{noteId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(noteId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(noteId) &&
+        incoming().keys().hasAll(['userId', 'kind', 'title', 'body', 'completed', 'pinned', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'kind', 'title', 'body', 'completed', 'pinned', 'createdAt', 'updatedAt']) &&
+        isValidNote(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(noteId) &&
+        isValidNote(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'body', 'completed', 'pinned', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(noteId);
+    }
+
+    match /users/{userId}/contacts/{contactId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(contactId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(contactId) &&
+        incoming().keys().hasAll(['userId', 'name', 'nickname', 'phone', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'nickname', 'phone', 'createdAt', 'updatedAt']) &&
+        isValidContact(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(contactId) &&
+        isValidContact(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'phone', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(contactId);
+    }
+  }
+}

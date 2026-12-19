@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "ChatSessionDoc": {
+      "title": "Chat Session",
+      "description": "Metadata for an authenticated user's AI chat conversation",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Display title (1-120 chars)" },
+        "pinned": { "type": "boolean", "description": "Pinned to top of sidebar" },
+        "personaId": {
+          "type": "string",
+          "enum": ["general", "engineer", "tutor", "writer", "custom"],
+          "description": "Active system persona preset ID"
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "pinned", "personaId", "createdAt", "updatedAt"]
+    },
+    "ChatMessageDoc": {
+      "title": "Chat Message",
+      "description": "Individual user or assistant message inside a chat session",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Denormalized owner Firebase Auth UID" },
+        "role": { "type": "string", "enum": ["user", "model"], "description": "Message author role" },
+        "content": { "type": "string", "description": "Markdown message body (0-50000 chars)" },
+        "attachmentNames": { "type": "array", "description": "Bounded list (max 10) of attached file names" },
+        "modelUsed": { "type": "string", "description": "Optional Gemini model identifier" },
+        "errorMessage": { "type": "string", "description": "Optional error text if streaming failed" },
+        "actionJson": { "type": "string", "description": "Optional structured action card payload (calling card, choices, save prompt)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "role", "content", "attachmentNames", "createdAt", "updatedAt"]
+    },
+    "UserPreferencesDoc": {
+      "title": "User Preferences",
+      "description": "Synced theme, model selection, tuning sliders, and custom persona instruction",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "darkMode": { "type": "boolean", "description": "True for dark mode" },
+        "modelName": {
+          "type": "string",
+          "enum": ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash"],
+          "description": "Preferred Gemini model name"
+        },
+        "temperature": { "type": "number", "description": "Sampling temperature in [0.0, 2.0]" },
+        "maxOutputTokens": { "type": "integer", "description": "Maximum output tokens in [512, 8192]" },
+        "personaId": {
+          "type": "string",
+          "enum": ["general", "engineer", "tutor", "writer", "custom"],
+          "description": "Active persona preset ID"
+        },
+        "customSystemInstruction": { "type": "string", "description": "Custom persona instruction (0-2000 chars)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "darkMode", "modelName", "temperature", "maxOutputTokens",
+        "personaId", "customSystemInstruction", "createdAt", "updatedAt"
+      ]
+    },
+    "NoteItemDoc": {
+      "title": "Note / To-Do Item",
+      "description": "Hybrid note or checklist to-do item synced per user",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "kind": { "type": "string", "enum": ["note", "todo"], "description": "Item kind" },
+        "title": { "type": "string", "description": "Short title or task text (1-200 chars)" },
+        "body": { "type": "string", "description": "Optional note details (0-10000 chars)" },
+        "completed": { "type": "boolean", "description": "Completion state for to-do items" },
+        "pinned": { "type": "boolean", "description": "Pinned to top of Notes tab" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "kind", "title", "body", "completed", "pinned", "createdAt", "updatedAt"]
+    },
+    "ContactDoc": {
+      "title": "Important Contact",
+      "description": "Quick-dial and WhatsApp contact saved per user",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Contact display name (1-80 chars)" },
+        "nickname": { "type": "string", "description": "Optional alias/nickname (0-40 chars)" },
+        "phone": { "type": "string", "description": "Cleaned phone digits (3-20 chars)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "nickname", "phone", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ChatSessionDoc" },
+      "description": "Per-user AI chat session list"
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessageDoc" },
+      "description": "Ordered message history within a user's chat session"
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferencesDoc" },
+      "description": "Per-user synced app theme and Gemini tuning settings"
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NoteItemDoc" },
+      "description": "Per-user hybrid Notes & To-Do checklist items"
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/ContactDoc" },
+      "description": "Per-user important contacts for voice calling and WhatsApp"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Aftabian Jarvis",
+  "description": "Luxury Riyadh Air–inspired AI assistant with real-time streaming, Tools Hub, PDF Expert, Presentation Maker, Notes & To-Dos, Voice Chat, direct calling, and Google Maps–style directions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
