@@ -70,6 +70,9 @@ fun MessageActionCardView(
     onRecordVoiceNote: (String?) -> Unit,
     onSaveMissingContact: (String) -> Unit,
     onToast: (String) -> Unit,
+    weatherEffectsEnabled: Boolean = true,
+    onToggleWeatherEffects: (Boolean) -> Unit = {},
+    onRefreshWeather: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -508,6 +511,16 @@ fun MessageActionCardView(
                     }
                 }
             }
+        }
+
+        is MessageActionCard.WeatherCard -> {
+            WeatherEffectCard(
+                report = card.report,
+                effectsEnabled = weatherEffectsEnabled,
+                onToggleEffects = onToggleWeatherEffects,
+                onRefresh = { onRefreshWeather(card.report.city) },
+                modifier = modifier
+            )
         }
     }
 }

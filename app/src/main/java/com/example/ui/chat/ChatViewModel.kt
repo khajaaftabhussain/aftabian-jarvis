@@ -13,11 +13,13 @@ import com.example.core.MarkdownExporter
 import com.example.core.PdfTextExtractor
 import com.example.core.SlidePdfExporter
 import com.example.core.VoiceChatCommand
+import com.example.core.WeatherService
 import com.example.data.ai.GeminiChatService
 import com.example.data.ai.StreamEvent
 import com.example.data.ai.ToolsAiHelper
 import com.example.data.local.CalendarEventStore
 import com.example.data.local.SettingsDataStore
+import com.example.data.model.AppLanguage
 import com.example.data.model.AppTab
 import com.example.data.model.CalendarEvent
 import com.example.data.model.ChatAttachment
@@ -118,7 +120,10 @@ class ChatViewModel(
                         _uiState.update { state ->
                             state.copy(
                                 settings = cloudSettings.copy(
-                                    voiceGender = state.settings.voiceGender
+                                    voiceGender = state.settings.voiceGender,
+                                    selectedLanguage = state.settings.selectedLanguage,
+                                    replyInSelectedLanguage = state.settings.replyInSelectedLanguage,
+                                    weatherEffectsEnabled = state.settings.weatherEffectsEnabled
                                 )
                             )
                         }
@@ -907,6 +912,40 @@ class ChatViewModel(
                         "Opening **Maps** with destination **${command.destination}**. Add your starting point or tap **Use precise location**." to null
                     }
                 }
+                is VoiceChatCommand.WeatherQuery -> {
+                    val result = if (command.useCurrentLocation) {
+                        val coords = WeatherService.getLastKnownCoordinates(appContext)
+                        if (coords != null) {
+                            WeatherService.fetchWeatherByCoordinates(coords.first, coords.second, cityLabel = "Current Location")
+                        } else {
+                            WeatherService.fetchWeatherByCity("Hyderabad")
+                        }
+                    } else {
+                        WeatherService.fetchWeatherByCity(command.city)
+                    }
+                    result.fold(
+                        onSuccess = { report ->
+                            _uiState.update { it.copy(toolsWeatherReport = report, weatherError = null) }
+                            val tempRound = kotlin.math.round(report.temperatureC).toInt()
+                            val summary = if (command.useCurrentLocation && WeatherService.getLastKnownCoordinates(appContext) == null) {
+                                "Location access unavailable — showing live weather for **${report.city}** (**${tempRound}°C**, ${report.conditionLabel})."
+                            } else {
+                                "Live weather for **${report.city}**: **${tempRound}°C** • ${report.conditionLabel} (feels like ${kotlin.math.round(report.feelsLikeC).toInt()}°C, humidity ${report.humidityPercent}%)."
+                            }
+                            summary to MessageActionCard.WeatherCard(report)
+                        },
+                        onFailure = { err ->
+                            val msg = err.localizedMessage ?: "Unable to fetch weather right now."
+                            showToast(
+                                text = msg,
+                                tone = ToastTone.ERROR,
+                                actionLabel = "Retry",
+                                onAction = { sendMessage(overrideText = userMessage.content, overrideAttachments = emptyList()) }
+                            )
+                            "I couldn't fetch weather right now: $msg" to null
+                        }
+                    )
+                }
             }
 
             val assistantMsg = ChatMessage(
@@ -1271,6 +1310,94 @@ class ChatViewModel(
         _uiState.update { it.copy(settings = it.settings.copy(voiceGender = gender)) }
         viewModelScope.launch {
             settingsStore.setVoiceGender(gender)
+        }
+    }
+
+    fun setSelectedLanguage(language: AppLanguage) {
+        _uiState.update { it.copy(settings = it.settings.copy(selectedLanguage = language)) }
+        viewModelScope.launch {
+            settingsStore.setSelectedLanguage(language)
+        }
+    }
+
+    fun setReplyInSelectedLanguage(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(replyInSelectedLanguage = enabled)) }
+        viewModelScope.launch {
+            settingsStore.setReplyInSelectedLanguage(enabled)
+        }
+    }
+
+    fun setWeatherEffectsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(weatherEffectsEnabled = enabled)) }
+        viewModelScope.launch {
+            settingsStore.setWeatherEffectsEnabled(enabled)
+        }
+    }
+
+    fun setWeatherModalOpen(open: Boolean) {
+        _uiState.update { it.copy(isWeatherModalOpen = open) }
+    }
+
+    fun fetchWeatherForTools(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) {
+            showToast("Enter a city name first.", ToastTone.INFO)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingWeather = true, weatherError = null) }
+            WeatherService.fetchWeatherByCity(clean)
+                .onSuccess { report ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingWeather = false,
+                            toolsWeatherReport = report,
+                            weatherError = null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.localizedMessage ?: "Failed to load weather."
+                    _uiState.update { it.copy(isLoadingWeather = false, weatherError = msg) }
+                    showToast(
+                        text = msg,
+                        tone = ToastTone.ERROR,
+                        actionLabel = "Retry",
+                        onAction = { fetchWeatherForTools(clean) }
+                    )
+                }
+        }
+    }
+
+    fun fetchWeatherForCurrentLocation() {
+        val coords = WeatherService.getLastKnownCoordinates(appContext)
+        if (coords == null) {
+            showToast("Location unavailable — showing Kochi, Kerala.", ToastTone.INFO)
+            fetchWeatherForTools("Kochi, Kerala")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingWeather = true, weatherError = null) }
+            WeatherService.fetchWeatherByCoordinates(coords.first, coords.second, cityLabel = "My Location")
+                .onSuccess { report ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingWeather = false,
+                            toolsWeatherReport = report,
+                            weatherError = null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.localizedMessage ?: "Failed to load local weather."
+                    _uiState.update { it.copy(isLoadingWeather = false, weatherError = msg) }
+                    showToast(
+                        text = msg,
+                        tone = ToastTone.ERROR,
+                        actionLabel = "Retry",
+                        onAction = { fetchWeatherForCurrentLocation() }
+                    )
+                }
         }
     }
 

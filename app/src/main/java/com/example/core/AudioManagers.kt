@@ -8,6 +8,9 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import com.example.data.model.AppLanguage
+import com.example.data.model.VoiceGender
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,6 +24,20 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
 
+enum class SpeechStatus {
+    STARTED,
+    STOPPED,
+    NOT_READY,
+    VOICE_UNAVAILABLE,
+    EMPTY,
+    ERROR
+}
+
+data class SpeechResult(
+    val status: SpeechStatus,
+    val message: String? = null
+)
+
 class VoiceDictationController(
     private val context: Context,
     private val onFinalText: (String) -> Unit,
@@ -30,6 +47,7 @@ class VoiceDictationController(
     private val timerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var timerJob: Job? = null
     private var cancelledByUser = false
+    private var languageTag: String = AppLanguage.EN.locale
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -42,6 +60,10 @@ class VoiceDictationController(
 
     private val _elapsedSeconds = MutableStateFlow(0)
     val elapsedSeconds: StateFlow<Int> = _elapsedSeconds.asStateFlow()
+
+    fun setLanguageTag(tag: String) {
+        languageTag = tag.ifBlank { AppLanguage.EN.locale }
+    }
 
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
@@ -133,7 +155,8 @@ class VoiceDictationController(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
         }
         try {
             sr.startListening(intent)
@@ -211,7 +234,8 @@ class ReadAloudController(context: Context) {
     private var tts: TextToSpeech? = null
     private var isReady = false
     private var activeUtteranceId: String? = null
-    private var currentGender: com.example.data.model.VoiceGender = com.example.data.model.VoiceGender.FEMALE
+    private var currentGender: VoiceGender = VoiceGender.FEMALE
+    private var currentLanguage: AppLanguage = AppLanguage.EN
 
     private val _speakingMessageId = MutableStateFlow<String?>(null)
     val speakingMessageId: StateFlow<String?> = _speakingMessageId.asStateFlow()
@@ -220,7 +244,7 @@ class ReadAloudController(context: Context) {
         tts = TextToSpeech(context.applicationContext) { status ->
             isReady = (status == TextToSpeech.SUCCESS)
             if (isReady) {
-                applyVoiceForGender(currentGender)
+                runCatching { applyVoiceFor(currentLanguage, currentGender) }
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = Unit
                     override fun onDone(utteranceId: String?) {
@@ -249,79 +273,133 @@ class ReadAloudController(context: Context) {
         }
     }
 
-    fun setVoiceGender(gender: com.example.data.model.VoiceGender) {
+    fun setVoiceGender(gender: VoiceGender) {
         currentGender = gender
         if (isReady) {
-            applyVoiceForGender(gender)
+            runCatching { applyVoiceFor(currentLanguage, gender) }
         }
     }
 
-    private fun applyVoiceForGender(gender: com.example.data.model.VoiceGender) {
-        val engine = tts ?: return
+    fun setLanguage(language: AppLanguage) {
+        currentLanguage = language
+        if (isReady) {
+            runCatching { applyVoiceFor(language, currentGender) }
+        }
+    }
+
+    /**
+     * Configures the best matching natural voice for [language] and [gender].
+     * Returns false if no voice pack is installed for that language on the device.
+     */
+    private fun applyVoiceFor(language: AppLanguage, gender: VoiceGender): Boolean {
+        val engine = tts ?: return false
         val voices = runCatching { engine.voices }.getOrNull().orEmpty()
-        val (selectedVoice, matchedGender) = selectBestVoice(voices, gender)
-        if (selectedVoice != null) {
+        val (selectedVoice, matchedLanguage, matchedGender) = selectBestVoice(voices, language, gender)
+
+        if (selectedVoice != null && matchedLanguage) {
             runCatching { engine.voice = selectedVoice }
-            // Keep natural neural voice close to 1.0 pitch; gently nudge only if no matching gender voice was found.
             engine.setPitch(
                 when {
                     matchedGender -> 1.0f
-                    gender == com.example.data.model.VoiceGender.MALE -> 0.86f
+                    gender == VoiceGender.MALE -> 0.86f
                     else -> 1.08f
                 }
             )
-            engine.setSpeechRate(if (gender == com.example.data.model.VoiceGender.MALE) 0.96f else 0.99f)
-        } else {
-            runCatching { engine.language = Locale.getDefault() }
-            engine.setPitch(if (gender == com.example.data.model.VoiceGender.MALE) 0.86f else 1.08f)
-            engine.setSpeechRate(if (gender == com.example.data.model.VoiceGender.MALE) 0.96f else 0.99f)
+            engine.setSpeechRate(if (gender == VoiceGender.MALE) 0.96f else 0.99f)
+            return true
         }
+
+        // Check Android TTS engine language availability as fallback if engine.voices didn't expose it
+        val primaryLocale = language.toJavaLocale()
+        val primaryStatus = runCatching { engine.isLanguageAvailable(primaryLocale) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        if (primaryStatus >= TextToSpeech.LANG_AVAILABLE) {
+            runCatching { engine.language = primaryLocale }
+            engine.setPitch(if (gender == VoiceGender.MALE) 0.86f else 1.08f)
+            engine.setSpeechRate(if (gender == VoiceGender.MALE) 0.96f else 0.99f)
+            return true
+        }
+
+        val fallbackLocale = language.toFallbackJavaLocale()
+        if (fallbackLocale != null) {
+            val fallbackStatus = runCatching { engine.isLanguageAvailable(fallbackLocale) }
+                .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            if (fallbackStatus >= TextToSpeech.LANG_AVAILABLE) {
+                runCatching { engine.language = fallbackLocale }
+                engine.setPitch(if (gender == VoiceGender.MALE) 0.86f else 1.08f)
+                engine.setSpeechRate(if (gender == VoiceGender.MALE) 0.96f else 0.99f)
+                return true
+            }
+        }
+
+        return false
     }
 
-    private fun selectBestVoice(
-        voices: Set<android.speech.tts.Voice>,
-        gender: com.example.data.model.VoiceGender
-    ): Pair<android.speech.tts.Voice?, Boolean> {
-        if (voices.isEmpty()) return null to false
+    private data class VoiceSelection(
+        val voice: Voice?,
+        val matchedLanguage: Boolean,
+        val matchedGender: Boolean
+    )
 
-        val englishVoices = voices.filter { v ->
-            v.locale.language.equals("en", ignoreCase = true)
+    private fun selectBestVoice(
+        voices: Set<Voice>,
+        language: AppLanguage,
+        gender: VoiceGender
+    ): VoiceSelection {
+        if (voices.isEmpty()) return VoiceSelection(null, matchedLanguage = false, matchedGender = false)
+
+        val targetTag = language.locale.lowercase(Locale.US)
+        val fallbackTag = language.fallbackLocale?.lowercase(Locale.US)
+        val targetLangPrefix = language.code.lowercase(Locale.US)
+
+        val matchingVoices = voices.filter { v ->
+            val vLang = v.locale.language.lowercase(Locale.US)
+            val vTag = "${v.locale.language}-${v.locale.country}".lowercase(Locale.US)
+            vTag == targetTag ||
+                (fallbackTag != null && (vTag == fallbackTag || vLang == fallbackTag)) ||
+                vLang == targetLangPrefix
         }
-        val pool = if (englishVoices.isNotEmpty()) englishVoices else voices.toList()
+        if (matchingVoices.isEmpty()) {
+            return VoiceSelection(null, matchedLanguage = false, matchedGender = false)
+        }
 
         val maleHints = listOf(
             "male", "rishi", "daniel", "arthur", "alex", "david", "mark", "george",
-            "james", "oliver", "aaron", "en-in-x-enc", "en-in-x-ene", "en-in-x-end-local",
-            "en-us-x-tpd", "en-us-x-iol", "en-us-x-iom", "en-gb-x-rjs", "en-gb-x-gbd",
-            "en-gb-x-gbb"
+            "james", "oliver", "aaron", "thomas", "nicolas", "henri", "tarik", "majed",
+            "en-in-x-enc", "en-in-x-ene", "en-us-x-tpd", "en-us-x-iol", "en-us-x-iom",
+            "en-gb-x-rjs", "en-gb-x-gbd", "en-gb-x-gbb", "hi-in-x-hid", "hi-in-x-hie",
+            "ar-xa-x-ard", "fr-fr-x-frb", "fr-fr-x-frd"
         )
         val femaleHints = listOf(
             "female", "veena", "samantha", "karen", "aria", "ava", "zira", "susan",
-            "kate", "moira", "tessa", "en-in-x-ena", "en-in-x-end", "en-in-x-ahp",
-            "en-us-x-sfg", "en-us-x-tpf", "en-us-x-tpc", "en-us-x-iob", "en-us-x-iog",
-            "en-gb-x-gba", "en-gb-x-gbc"
+            "kate", "moira", "tessa", "amelie", "audrey", "laila", "salma", "fatima",
+            "en-in-x-ena", "en-in-x-end", "en-in-x-ahp", "en-us-x-sfg", "en-us-x-tpf",
+            "en-us-x-tpc", "en-us-x-iob", "en-us-x-iog", "en-gb-x-gba", "en-gb-x-gbc",
+            "hi-in-x-hia", "hi-in-x-hic", "ar-xa-x-arc", "ar-xa-x-are", "fr-fr-x-fra", "fr-fr-x-frc"
         )
-        val targetHints = if (gender == com.example.data.model.VoiceGender.MALE) maleHints else femaleHints
-        val oppositeHints = if (gender == com.example.data.model.VoiceGender.MALE) femaleHints else maleHints
+        val targetHints = if (gender == VoiceGender.MALE) maleHints else femaleHints
+        val oppositeHints = if (gender == VoiceGender.MALE) femaleHints else maleHints
 
-        fun scoreVoice(voice: android.speech.tts.Voice): Pair<Int, Boolean> {
-            val name = voice.name.lowercase(Locale.US)
-            val localeTag = "${voice.locale.language}-${voice.locale.country}".lowercase(Locale.US)
+        var bestVoice: Voice? = null
+        var bestScore = Int.MIN_VALUE
+        var bestMatchedGender = false
+
+        for (v in matchingVoices) {
+            val name = v.name.lowercase(Locale.US)
+            val vLang = v.locale.language.lowercase(Locale.US)
+            val vTag = "${v.locale.language}-${v.locale.country}".lowercase(Locale.US)
             var score = 0
 
-            // Locale preference: en-IN -> en-US -> other English
             when {
-                localeTag == "en-in" -> score += 36
-                localeTag == "en-us" -> score += 28
-                localeTag == "en-gb" -> score += 22
-                voice.locale.language.equals("en", ignoreCase = true) -> score += 12
+                vTag == targetTag -> score += 45
+                fallbackTag != null && (vTag == fallbackTag || vLang == fallbackTag) -> score += 32
+                vLang == targetLangPrefix -> score += 20
             }
 
-            // Quality & neural/enhanced preference over compact robotic voices
             score += when {
-                voice.quality >= android.speech.tts.Voice.QUALITY_VERY_HIGH -> 35
-                voice.quality >= android.speech.tts.Voice.QUALITY_HIGH -> 25
-                voice.quality >= android.speech.tts.Voice.QUALITY_NORMAL -> 10
+                v.quality >= Voice.QUALITY_VERY_HIGH -> 35
+                v.quality >= Voice.QUALITY_HIGH -> 25
+                v.quality >= Voice.QUALITY_NORMAL -> 10
                 else -> -10
             }
             if (name.contains("neural") || name.contains("natural") || name.contains("wavenet")) score += 26
@@ -333,61 +411,84 @@ class ReadAloudController(context: Context) {
             if (matchesTarget && !matchesOpposite) score += 60
             else if (matchesOpposite && !matchesTarget) score -= 45
 
-            return score to (matchesTarget && !matchesOpposite)
-        }
-
-        var bestVoice: android.speech.tts.Voice? = null
-        var bestScore = Int.MIN_VALUE
-        var bestMatchedGender = false
-
-        for (v in pool) {
-            val (s, matched) = scoreVoice(v)
-            if (s > bestScore) {
-                bestScore = s
+            if (score > bestScore) {
+                bestScore = score
                 bestVoice = v
-                bestMatchedGender = matched
+                bestMatchedGender = matchesTarget && !matchesOpposite
             }
         }
-        return bestVoice to bestMatchedGender
+        return VoiceSelection(bestVoice, matchedLanguage = true, matchedGender = bestMatchedGender)
     }
 
     /**
-     * Cancels any active speech immediately before speaking a new utterance so voices never overlap.
+     * Cancels any active speech immediately before speaking a new utterance in [language] and [gender].
      */
+    fun speakInLanguage(
+        messageId: String,
+        markdownText: String,
+        language: AppLanguage = currentLanguage,
+        gender: VoiceGender = currentGender
+    ): SpeechResult {
+        stop()
+        currentLanguage = language
+        currentGender = gender
+        if (!isReady) {
+            return SpeechResult(SpeechStatus.NOT_READY, "Text-to-speech is still warming up.")
+        }
+        val cleanText = stripMarkdownForSpeech(markdownText)
+        if (cleanText.isBlank()) {
+            return SpeechResult(SpeechStatus.EMPTY)
+        }
+
+        return try {
+            val languageAvailable = applyVoiceFor(language, gender)
+            if (!languageAvailable) {
+                return SpeechResult(
+                    SpeechStatus.VOICE_UNAVAILABLE,
+                    "Voice pack unavailable for ${language.label} on this device; showing text only"
+                )
+            }
+            val utteranceId = UUID.randomUUID().toString()
+            activeUtteranceId = utteranceId
+            _speakingMessageId.value = messageId
+            val rc = tts?.speak(
+                cleanText.take(3900),
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                utteranceId
+            ) ?: TextToSpeech.ERROR
+            if (rc == TextToSpeech.SUCCESS) {
+                SpeechResult(SpeechStatus.STARTED)
+            } else {
+                _speakingMessageId.value = null
+                activeUtteranceId = null
+                SpeechResult(SpeechStatus.ERROR, "Unable to play speech audio.")
+            }
+        } catch (e: Exception) {
+            _speakingMessageId.value = null
+            activeUtteranceId = null
+            SpeechResult(SpeechStatus.ERROR, e.localizedMessage ?: "Speech playback error.")
+        }
+    }
+
     fun speakWithPersona(
         messageId: String,
         markdownText: String,
-        gender: com.example.data.model.VoiceGender = currentGender
-    ): Boolean {
-        stop()
-        currentGender = gender
-        if (!isReady) return false
-        val cleanText = stripMarkdownForSpeech(markdownText)
-        if (cleanText.isBlank()) return false
-
-        applyVoiceForGender(gender)
-        val utteranceId = UUID.randomUUID().toString()
-        activeUtteranceId = utteranceId
-        _speakingMessageId.value = messageId
-        tts?.speak(
-            cleanText.take(3900),
-            TextToSpeech.QUEUE_FLUSH,
-            null,
-            utteranceId
-        )
-        return true
-    }
+        gender: VoiceGender = currentGender,
+        language: AppLanguage = currentLanguage
+    ): SpeechResult = speakInLanguage(messageId, markdownText, language, gender)
 
     fun toggleSpeak(
         messageId: String,
         markdownText: String,
-        gender: com.example.data.model.VoiceGender = currentGender
-    ): Boolean {
+        gender: VoiceGender = currentGender,
+        language: AppLanguage = currentLanguage
+    ): SpeechResult {
         if (_speakingMessageId.value == messageId) {
             stop()
-            return true
+            return SpeechResult(SpeechStatus.STOPPED)
         }
-        return speakWithPersona(messageId, markdownText, gender)
+        return speakInLanguage(messageId, markdownText, language, gender)
     }
 
     fun stop() {

@@ -43,10 +43,15 @@ object PersonasAndPrompts {
         personas.firstOrNull { it.id == id } ?: personas.first()
 
     fun resolveSystemInstruction(settings: TuningSettings): String {
-        return if (settings.selectedPersonaId == PersonaId.CUSTOM) {
+        val base = if (settings.selectedPersonaId == PersonaId.CUSTOM) {
             settings.customSystemInstruction.ifBlank { personas.first().systemInstruction }
         } else {
             personaById(settings.selectedPersonaId).systemInstruction
+        }
+        return if (settings.replyInSelectedLanguage && settings.selectedLanguage != AppLanguage.EN) {
+            "$base\n\nLanguage preference: Respond clearly and naturally in ${settings.selectedLanguage.aiInstructionName} (${settings.selectedLanguage.nativeLabel}) unless the user explicitly asks for a different language."
+        } else {
+            base
         }
     }
 

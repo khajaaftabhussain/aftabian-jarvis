@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Slideshow
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -63,6 +64,7 @@ fun ToolsHubScreen(
     onOpenPdfExpert: () -> Unit,
     onOpenPresentationMaker: () -> Unit,
     onOpenVoiceChat: () -> Unit,
+    onOpenWeather: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = PrismThemeTokens.colors
@@ -269,6 +271,20 @@ fun ToolsHubScreen(
                 accentSoft = colors.goldSoft,
                 onClick = onOpenVoiceChat,
                 testTag = "tool_card_voice"
+            )
+        }
+
+        // 7. Weather Reports (Weather)
+        item(key = "tool_weather") {
+            ToolHubCard(
+                title = "Weather Reports",
+                badge = "Live",
+                subtitle = "Real-time forecasts with dynamic rain, storm, snow & sun effects",
+                icon = Icons.Outlined.WbSunny,
+                accent = Color(0xFF38BDF8),
+                accentSoft = Color(0x2838BDF8),
+                onClick = onOpenWeather,
+                testTag = "tool_card_weather"
             )
         }
 

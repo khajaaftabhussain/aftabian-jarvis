@@ -67,6 +67,10 @@ data class ChatUiState(
     val directionsTravelMode: com.example.data.model.TravelMode = com.example.data.model.TravelMode.DRIVE,
     val directionsResult: com.example.data.model.DirectionsResult? = null,
     val isLoadingDirections: Boolean = false,
+    val isWeatherModalOpen: Boolean = false,
+    val toolsWeatherReport: com.example.data.model.WeatherReport? = null,
+    val isLoadingWeather: Boolean = false,
+    val weatherError: String? = null,
     val editingMessageId: String? = null,
     val toast: ToastMessage? = null
 ) {

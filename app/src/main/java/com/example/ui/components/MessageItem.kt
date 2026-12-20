@@ -62,10 +62,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.core.AttachmentHelper
@@ -96,6 +99,10 @@ fun MessageItem(
     onCancelEdit: () -> Unit,
     onSubmitEdit: (String) -> Unit,
     onToggleReadAloud: () -> Unit,
+    isRtl: Boolean = false,
+    weatherEffectsEnabled: Boolean = true,
+    onToggleWeatherEffects: (Boolean) -> Unit = {},
+    onRefreshWeather: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var visible by remember(message.id) { mutableStateOf(false) }
@@ -110,6 +117,7 @@ fun MessageItem(
             UserMessageBlock(
                 message = message,
                 isEditing = isEditing,
+                isRtl = isRtl,
                 onCopy = onCopyMessage,
                 onSaveToNotes = onSaveToNotes,
                 onStartEdit = onStartEdit,
@@ -120,6 +128,10 @@ fun MessageItem(
             AssistantMessageBlock(
                 message = message,
                 isSpeaking = isSpeaking,
+                isRtl = isRtl,
+                weatherEffectsEnabled = weatherEffectsEnabled,
+                onToggleWeatherEffects = onToggleWeatherEffects,
+                onRefreshWeather = onRefreshWeather,
                 onCopy = onCopyMessage,
                 onSaveToNotes = onSaveToNotes,
                 onCallNow = onCallNow,
@@ -139,6 +151,7 @@ fun MessageItem(
 private fun UserMessageBlock(
     message: ChatMessage,
     isEditing: Boolean,
+    isRtl: Boolean,
     onCopy: () -> Unit,
     onSaveToNotes: () -> Unit,
     onStartEdit: () -> Unit,
@@ -221,10 +234,14 @@ private fun UserMessageBlock(
                         .border(1.dp, colors.borderStrong, RoundedCornerShape(18.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Text(
-                        text = message.content,
-                        style = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary)
-                    )
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                    ) {
+                        Text(
+                            text = message.content,
+                            style = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary)
+                        )
+                    }
                 }
             }
 
@@ -265,6 +282,10 @@ private fun UserMessageBlock(
 private fun AssistantMessageBlock(
     message: ChatMessage,
     isSpeaking: Boolean,
+    isRtl: Boolean,
+    weatherEffectsEnabled: Boolean,
+    onToggleWeatherEffects: (Boolean) -> Unit,
+    onRefreshWeather: (String) -> Unit,
     onCopy: () -> Unit,
     onSaveToNotes: () -> Unit,
     onCallNow: (String) -> Unit,
@@ -319,11 +340,15 @@ private fun AssistantMessageBlock(
         }
 
         if (message.content.isNotEmpty()) {
-            MarkdownRenderer(
-                markdown = message.content,
-                onCopied = onCopy,
-                modifier = Modifier.padding(start = 2.dp)
-            )
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            ) {
+                MarkdownRenderer(
+                    markdown = message.content,
+                    onCopied = onCopy,
+                    modifier = Modifier.padding(start = 2.dp)
+                )
+            }
         } else if (message.isStreaming) {
             ThinkingSkeletonRow()
         }
@@ -380,7 +405,10 @@ private fun AssistantMessageBlock(
                 onSelectWhatsAppChoice = onSelectWhatsAppChoice,
                 onRecordVoiceNote = onRecordVoiceNote,
                 onSaveMissingContact = onSaveMissingContact,
-                onToast = onToast
+                onToast = onToast,
+                weatherEffectsEnabled = weatherEffectsEnabled,
+                onToggleWeatherEffects = onToggleWeatherEffects,
+                onRefreshWeather = onRefreshWeather
             )
         }
 

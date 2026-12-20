@@ -84,6 +84,11 @@ sealed interface MessageActionCard {
         val messageText: String,
         val matches: List<ContactChoice>
     ) : MessageActionCard
+
+    @Immutable
+    data class WeatherCard(
+        val report: WeatherReport
+    ) : MessageActionCard
 }
 
 @Immutable
@@ -224,7 +229,10 @@ data class TuningSettings(
     val customSystemInstruction: String = "You are a helpful, concise AI assistant tailored to my preferences.",
     val deepThinkingEnabled: Boolean = true,
     val thinkingBudget: ThinkingBudget = ThinkingBudget.MEDIUM,
-    val voiceGender: VoiceGender = VoiceGender.FEMALE
+    val voiceGender: VoiceGender = VoiceGender.FEMALE,
+    val selectedLanguage: AppLanguage = AppLanguage.EN,
+    val replyInSelectedLanguage: Boolean = true,
+    val weatherEffectsEnabled: Boolean = true
 )
 
 @Immutable

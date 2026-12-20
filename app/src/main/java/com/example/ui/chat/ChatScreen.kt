@@ -67,8 +67,11 @@ import com.example.core.CameraCaptureHelper
 import com.example.core.CommandRouter
 import com.example.core.MarkdownExporter
 import com.example.core.ReadAloudController
+import com.example.core.SpeechResult
+import com.example.core.SpeechStatus
 import com.example.core.VoiceDictationController
 import com.example.core.VoiceNoteRecorder
+import com.example.data.model.AppLanguage
 import com.example.data.model.AppTab
 import com.example.data.model.NoteKind
 import com.example.data.model.SidebarTab
@@ -89,6 +92,7 @@ import com.example.ui.components.SettingsPopoverDialog
 import com.example.ui.components.SidebarContent
 import com.example.ui.components.ToastBanner
 import com.example.ui.components.TopHeaderBar
+import com.example.ui.components.WeatherModal
 import com.example.ui.components.WhatsAppVoiceNoteDialog
 import com.example.ui.screens.CalendarTabScreen
 import com.example.ui.screens.MapsTabScreen
@@ -137,15 +141,56 @@ fun ChatScreen(
         ttsController.setVoiceGender(state.settings.voiceGender)
     }
 
+    LaunchedEffect(state.settings.selectedLanguage) {
+        ttsController.setLanguage(state.settings.selectedLanguage)
+    }
+
+    fun handleSpeechOutcome(result: SpeechResult, retryAction: (() -> Unit)? = null) {
+        when (result.status) {
+            SpeechStatus.VOICE_UNAVAILABLE -> {
+                viewModel.showToast(
+                    result.message ?: "Voice pack unavailable on this device; showing text only",
+                    ToastTone.INFO
+                )
+            }
+            SpeechStatus.NOT_READY -> {
+                viewModel.showToast(
+                    result.message ?: "Text-to-speech is not ready yet.",
+                    ToastTone.INFO,
+                    actionLabel = if (retryAction != null) "Retry" else null,
+                    onAction = retryAction
+                )
+            }
+            SpeechStatus.ERROR -> {
+                viewModel.showToast(
+                    result.message ?: "Unable to play speech audio.",
+                    ToastTone.ERROR,
+                    actionLabel = if (retryAction != null) "Retry" else null,
+                    onAction = retryAction
+                )
+            }
+            SpeechStatus.STARTED, SpeechStatus.STOPPED, SpeechStatus.EMPTY -> Unit
+        }
+    }
+
     fun handleSelectVoiceGender(gender: VoiceGender) {
-        viewModel.setVoiceGender(gender)
-        val ok = ttsController.speakWithPersona(
-            messageId = VOICE_PERSONA_CONFIRM_ID,
-            markdownText = gender.confirmationGreeting,
-            gender = gender
-        )
-        if (!ok) {
-            viewModel.showToast("Voice set to ${gender.label}", ToastTone.INFO)
+        try {
+            viewModel.setVoiceGender(gender)
+            val lang = state.settings.selectedLanguage
+            val res = ttsController.speakInLanguage(
+                messageId = VOICE_PERSONA_CONFIRM_ID,
+                markdownText = lang.confirmationGreeting(gender),
+                language = lang,
+                gender = gender
+            )
+            handleSpeechOutcome(res, retryAction = { handleSelectVoiceGender(gender) })
+        } catch (e: Exception) {
+            viewModel.showToast(
+                e.localizedMessage ?: "Failed to switch voice persona.",
+                ToastTone.ERROR,
+                actionLabel = "Retry",
+                onAction = { handleSelectVoiceGender(gender) }
+            )
         }
     }
 
@@ -156,11 +201,14 @@ fun ChatScreen(
             onFinalText = { spoken ->
                 if (viewModel.uiState.value.isVoiceModalOpen) {
                     viewModel.askVoiceAssistant(spoken) { reply ->
-                        ttsController.toggleSpeak(
+                        val s = viewModel.uiState.value.settings
+                        val res = ttsController.speakInLanguage(
                             VOICE_REPLY_ID,
                             reply,
-                            viewModel.uiState.value.settings.voiceGender
+                            s.selectedLanguage,
+                            s.voiceGender
                         )
+                        handleSpeechOutcome(res)
                     }
                 } else {
                     viewModel.handleDictatedText(spoken)
@@ -168,6 +216,36 @@ fun ChatScreen(
             },
             onError = { err -> viewModel.showToast(err, ToastTone.ERROR) }
         )
+    }
+
+    LaunchedEffect(state.settings.selectedLanguage) {
+        voiceController.setLanguageTag(state.settings.selectedLanguage.locale)
+    }
+
+    fun handleSelectLanguage(language: AppLanguage) {
+        try {
+            viewModel.setSelectedLanguage(language)
+            voiceController.setLanguageTag(language.locale)
+            val gender = state.settings.voiceGender
+            val res = ttsController.speakInLanguage(
+                messageId = VOICE_PERSONA_CONFIRM_ID,
+                markdownText = language.confirmationGreeting(gender),
+                language = language,
+                gender = gender
+            )
+            if (res.status == SpeechStatus.STARTED) {
+                viewModel.showToast("Language switched to ${language.label}", ToastTone.SUCCESS)
+            } else {
+                handleSpeechOutcome(res, retryAction = { handleSelectLanguage(language) })
+            }
+        } catch (e: Exception) {
+            viewModel.showToast(
+                e.localizedMessage ?: "Could not switch language.",
+                ToastTone.ERROR,
+                actionLabel = "Retry",
+                onAction = { handleSelectLanguage(language) }
+            )
+        }
     }
     val isListening by voiceController.isListening.collectAsStateWithLifecycle()
     val rmsLevel by voiceController.rmsLevel.collectAsStateWithLifecycle()
@@ -334,7 +412,12 @@ fun ChatScreen(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            voiceController.startListening()
+            try {
+                voiceController.setLanguageTag(state.settings.selectedLanguage.locale)
+                voiceController.startListening()
+            } catch (e: Exception) {
+                viewModel.showToast(e.localizedMessage ?: "Could not start voice dictation.", ToastTone.ERROR)
+            }
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -373,6 +456,10 @@ fun ChatScreen(
                                 }
                                 state.isSlidesModalOpen -> {
                                     viewModel.setSlidesModalOpen(false)
+                                    true
+                                }
+                                state.isWeatherModalOpen -> {
+                                    viewModel.setWeatherModalOpen(false)
                                     true
                                 }
                                 state.isNotesModalOpen -> {
@@ -533,15 +620,21 @@ fun ChatScreen(
                                 elapsedSeconds = elapsedSeconds,
                                 partialTranscript = partialTranscript,
                                 onSelectVoiceGender = ::handleSelectVoiceGender,
+                                onSelectLanguage = ::handleSelectLanguage,
+                                onToggleReplyInSelectedLanguage = viewModel::setReplyInSelectedLanguage,
+                                onToggleWeatherEffects = viewModel::setWeatherEffectsEnabled,
+                                onRefreshWeather = { city ->
+                                    viewModel.setWeatherModalOpen(true)
+                                    viewModel.fetchWeatherForTools(city)
+                                },
                                 onTapEmblemGreeting = { line ->
-                                    val ok = ttsController.toggleSpeak(
+                                    val res = ttsController.toggleSpeak(
                                         HERO_GREETING_ID,
                                         line,
-                                        state.settings.voiceGender
+                                        state.settings.voiceGender,
+                                        state.settings.selectedLanguage
                                     )
-                                    if (!ok) {
-                                        viewModel.showToast("Text-to-speech is not ready on this device.", ToastTone.ERROR)
-                                    }
+                                    handleSpeechOutcome(res)
                                 },
                                 onSpeakAction = {
                                     viewModel.setVoiceModalOpen(true)
@@ -588,14 +681,13 @@ fun ChatScreen(
                                 onCancelEdit = { viewModel.setEditingMessageId(null) },
                                 onSubmitEdit = viewModel::editAndResubmit,
                                 onToggleReadAloud = { msg ->
-                                    val ok = ttsController.toggleSpeak(
+                                    val res = ttsController.toggleSpeak(
                                         msg.id,
                                         msg.content,
-                                        state.settings.voiceGender
+                                        state.settings.voiceGender,
+                                        state.settings.selectedLanguage
                                     )
-                                    if (!ok) {
-                                        viewModel.showToast("Text-to-speech is not ready on this device.", ToastTone.ERROR)
-                                    }
+                                    handleSpeechOutcome(res)
                                 }
                             )
                         }
@@ -611,7 +703,13 @@ fun ChatScreen(
                                 onOpenNotesAndPhotos = { viewModel.setNotesModalOpen(true) },
                                 onOpenPdfExpert = { viewModel.setPdfModalOpen(true) },
                                 onOpenPresentationMaker = { viewModel.setSlidesModalOpen(true) },
-                                onOpenVoiceChat = { viewModel.setVoiceModalOpen(true) }
+                                onOpenVoiceChat = { viewModel.setVoiceModalOpen(true) },
+                                onOpenWeather = {
+                                    viewModel.setWeatherModalOpen(true)
+                                    if (state.toolsWeatherReport == null && !state.isLoadingWeather) {
+                                        viewModel.fetchWeatherForTools("Kochi, Kerala")
+                                    }
+                                }
                             )
                         }
 
@@ -787,6 +885,10 @@ fun ChatScreen(
             isSpeaking = speakingMessageId == VOICE_REPLY_ID || speakingMessageId == VOICE_PERSONA_CONFIRM_ID,
             voiceGender = state.settings.voiceGender,
             onSelectVoiceGender = ::handleSelectVoiceGender,
+            selectedLanguage = state.settings.selectedLanguage,
+            replyInSelectedLanguage = state.settings.replyInSelectedLanguage,
+            onSelectLanguage = ::handleSelectLanguage,
+            onToggleReplyInSelectedLanguage = viewModel::setReplyInSelectedLanguage,
             rmsLevel = rmsLevel,
             elapsedSeconds = elapsedSeconds,
             partialTranscript = partialTranscript,
@@ -870,6 +972,19 @@ fun ChatScreen(
             }
         )
     }
+
+    if (state.isWeatherModalOpen) {
+        WeatherModal(
+            report = state.toolsWeatherReport,
+            isLoading = state.isLoadingWeather,
+            errorMessage = state.weatherError,
+            effectsEnabled = state.settings.weatherEffectsEnabled,
+            onToggleEffects = viewModel::setWeatherEffectsEnabled,
+            onSearchCity = viewModel::fetchWeatherForTools,
+            onUseCurrentLocation = viewModel::fetchWeatherForCurrentLocation,
+            onDismiss = { viewModel.setWeatherModalOpen(false) }
+        )
+    }
 }
 
 @Composable
@@ -881,6 +996,10 @@ private fun ChatConversationBody(
     elapsedSeconds: Int,
     partialTranscript: String,
     onSelectVoiceGender: (VoiceGender) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onToggleReplyInSelectedLanguage: (Boolean) -> Unit,
+    onToggleWeatherEffects: (Boolean) -> Unit,
+    onRefreshWeather: (String) -> Unit,
     onTapEmblemGreeting: (String) -> Unit,
     onSpeakAction: () -> Unit,
     onSnapClarifyAction: () -> Unit,
@@ -955,6 +1074,10 @@ private fun ChatConversationBody(
                     isGreetingPlaying = speakingMessageId == HERO_GREETING_ID,
                     voiceGender = state.settings.voiceGender,
                     onSelectVoiceGender = onSelectVoiceGender,
+                    selectedLanguage = state.settings.selectedLanguage,
+                    replyInSelectedLanguage = state.settings.replyInSelectedLanguage,
+                    onSelectLanguage = onSelectLanguage,
+                    onToggleReplyInSelectedLanguage = onToggleReplyInSelectedLanguage,
                     onTapEmblemGreeting = onTapEmblemGreeting,
                     onSpeakAction = onSpeakAction,
                     onSnapClarifyAction = onSnapClarifyAction,
@@ -1002,7 +1125,11 @@ private fun ChatConversationBody(
                                 onStartEdit = { onStartEdit(message.id) },
                                 onCancelEdit = onCancelEdit,
                                 onSubmitEdit = { newText -> onSubmitEdit(message.id, newText) },
-                                onToggleReadAloud = { onToggleReadAloud(message) }
+                                onToggleReadAloud = { onToggleReadAloud(message) },
+                                isRtl = state.settings.selectedLanguage.isRtl,
+                                weatherEffectsEnabled = state.settings.weatherEffectsEnabled,
+                                onToggleWeatherEffects = onToggleWeatherEffects,
+                                onRefreshWeather = onRefreshWeather
                             )
                         }
                     }

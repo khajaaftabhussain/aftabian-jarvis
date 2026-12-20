@@ -9,6 +9,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.data.model.ContactItem
 import com.example.data.model.MessageActionCard
+import com.example.data.model.WeatherEffect
+import com.example.data.model.WeatherReport
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -35,6 +37,7 @@ sealed interface VoiceChatCommand {
     data class CallContact(val targetName: String) : VoiceChatCommand
     data class WhatsAppDraft(val targetName: String, val messageText: String) : VoiceChatCommand
     data class Directions(val origin: String, val destination: String) : VoiceChatCommand
+    data class WeatherQuery(val city: String, val useCurrentLocation: Boolean = false) : VoiceChatCommand
 }
 
 object CommandRouter {
@@ -61,10 +64,45 @@ object CommandRouter {
         "^\\s*(?:get\\s+)?(?:directions|route|navigate)\\s+to\\s+(.+?)\\s*[.!?]*$",
         RegexOption.IGNORE_CASE
     )
+    private val weatherCurrentPattern = Regex(
+        "^\\s*(?:what(?:'s|\\s+is)\\s+the\\s+)?(?:current\\s+)?(?:weather|forecast)(?:\\s+(?:here|now|today|near\\s+me|at\\s+my\\s+location))?\\s*[.!?]*$",
+        RegexOption.IGNORE_CASE
+    )
+    private val weatherInPattern = Regex(
+        "^\\s*(?:what(?:'s|\\s+is)\\s+the\\s+|show\\s+(?:me\\s+)?(?:the\\s+)?|check\\s+(?:the\\s+)?|get\\s+(?:the\\s+)?)?(?:weather|forecast|temperature)(?:\\s+report)?\\s+(?:in|for|at|of)\\s+(.+?)\\s*[.!?]*$",
+        RegexOption.IGNORE_CASE
+    )
+    private val weatherCitySuffixPattern = Regex(
+        "^\\s*(.+?)\\s+(?:weather|forecast)(?:\\s+report|\\s+today|\\s+now)?\\s*[.!?]*$",
+        RegexOption.IGNORE_CASE
+    )
 
     fun parseCommand(raw: String): VoiceChatCommand? {
         val text = raw.trim()
         if (text.isEmpty()) return null
+
+        weatherInPattern.matchEntire(text)?.let { match ->
+            val city = match.groupValues[1]
+                .replace(Regex("\\s+(?:today|now|right\\s+now|please)$", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (city.isNotEmpty() && city.length <= 60) {
+                if (city.equals("here", true) || city.equals("my location", true) || city.equals("current location", true)) {
+                    return VoiceChatCommand.WeatherQuery(city = "", useCurrentLocation = true)
+                }
+                return VoiceChatCommand.WeatherQuery(city = city)
+            }
+        }
+        weatherCurrentPattern.matchEntire(text)?.let {
+            return VoiceChatCommand.WeatherQuery(city = "", useCurrentLocation = true)
+        }
+        weatherCitySuffixPattern.matchEntire(text)?.let { match ->
+            val city = match.groupValues[1]
+                .replace(Regex("^(?:the|today'?s|current|live|show|check|get)\\s+", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (city.isNotEmpty() && city.length <= 60 && city.split(Regex("\\s+")).size <= 5) {
+                return VoiceChatCommand.WeatherQuery(city = city)
+            }
+        }
 
         directionsFromToPattern.matchEntire(text)?.let { match ->
             val from = match.groupValues[1].trim()
@@ -403,6 +441,23 @@ object ActionCardCodec {
                 }
                 put("matches", arr)
             }.toString()
+            is MessageActionCard.WeatherCard -> JSONObject().apply {
+                val r = card.report
+                put("type", "weather_card")
+                put("city", r.city)
+                put("region", r.region)
+                put("country", r.country)
+                put("temperatureC", r.temperatureC)
+                put("feelsLikeC", r.feelsLikeC)
+                put("humidityPercent", r.humidityPercent)
+                put("windKmh", r.windKmh)
+                put("weatherCode", r.weatherCode)
+                put("conditionLabel", r.conditionLabel)
+                put("isDay", r.isDay)
+                put("localTimeIso", r.localTimeIso)
+                put("effect", r.effect.id)
+                put("fetchedAt", r.fetchedAt)
+            }.toString()
         }
     }
 
@@ -468,6 +523,23 @@ object ActionCardCodec {
                         matches = choices
                     )
                 }
+                "weather_card" -> MessageActionCard.WeatherCard(
+                    report = WeatherReport(
+                        city = obj.optString("city", "Weather"),
+                        region = obj.optString("region"),
+                        country = obj.optString("country"),
+                        temperatureC = obj.optDouble("temperatureC", 0.0),
+                        feelsLikeC = obj.optDouble("feelsLikeC", 0.0),
+                        humidityPercent = obj.optInt("humidityPercent", 0),
+                        windKmh = obj.optDouble("windKmh", 0.0),
+                        weatherCode = obj.optInt("weatherCode", 0),
+                        conditionLabel = obj.optString("conditionLabel", "Clear"),
+                        isDay = obj.optBoolean("isDay", true),
+                        localTimeIso = obj.optString("localTimeIso"),
+                        effect = WeatherEffect.fromId(obj.optString("effect")),
+                        fetchedAt = obj.optLong("fetchedAt", System.currentTimeMillis())
+                    )
+                )
                 else -> null
             }
         }.getOrNull()

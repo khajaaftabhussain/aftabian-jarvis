@@ -49,6 +49,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.data.model.AppLanguage
 import com.example.data.model.VoiceGender
 import com.example.ui.theme.PrismThemeTokens
 import com.example.ui.theme.cabinLoungeAmbientBackground
@@ -62,6 +66,10 @@ fun FullScreenVoiceModal(
     isSpeaking: Boolean,
     voiceGender: VoiceGender,
     onSelectVoiceGender: (VoiceGender) -> Unit,
+    selectedLanguage: AppLanguage,
+    replyInSelectedLanguage: Boolean,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onToggleReplyInSelectedLanguage: (Boolean) -> Unit,
     rmsLevel: Float,
     elapsedSeconds: Int,
     partialTranscript: String,
@@ -148,11 +156,23 @@ fun FullScreenVoiceModal(
                     }
                 }
 
-                VoicePersonaSwitcher(
-                    selected = voiceGender,
-                    onSelect = onSelectVoiceGender,
-                    compact = true
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VoicePersonaSwitcher(
+                        selected = voiceGender,
+                        onSelect = onSelectVoiceGender,
+                        compact = true
+                    )
+                    LanguageSelectorPill(
+                        selectedLanguage = selectedLanguage,
+                        replyInSelectedLanguage = replyInSelectedLanguage,
+                        onSelectLanguage = onSelectLanguage,
+                        onToggleReplyInSelectedLanguage = onToggleReplyInSelectedLanguage,
+                        compact = true
+                    )
+                }
             }
 
             // Center visualizer & transcript
@@ -214,10 +234,15 @@ fun FullScreenVoiceModal(
                                 fontWeight = FontWeight.SemiBold
                             )
                         )
-                        Text(
-                            text = if (isListening && partialTranscript.isNotBlank()) partialTranscript else lastUserTranscript,
-                            style = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary)
-                        )
+                        CompositionLocalProvider(
+                            LocalLayoutDirection provides if (selectedLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                        ) {
+                            Text(
+                                text = if (isListening && partialTranscript.isNotBlank()) partialTranscript else lastUserTranscript,
+                                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
@@ -235,16 +260,21 @@ fun FullScreenVoiceModal(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "AFTABIAN JARVIS",
+                            text = "AFTABIAN JARVIS • ${selectedLanguage.shortBadge}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = colors.gold,
                                 fontWeight = FontWeight.SemiBold
                             )
                         )
-                        Text(
-                            text = lastAiReply,
-                            style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
-                        )
+                        CompositionLocalProvider(
+                            LocalLayoutDirection provides if (selectedLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                        ) {
+                            Text(
+                                text = lastAiReply,
+                                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 } else if (!isListening && !isThinking && !isSpeaking) {
                     Text(

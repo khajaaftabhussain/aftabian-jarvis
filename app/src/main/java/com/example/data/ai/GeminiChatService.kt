@@ -82,8 +82,15 @@ class GeminiChatService {
         settings: TuningSettings,
         systemInstructionOverride: String? = null
     ): GenerativeModel {
-        val sysInstructionText = systemInstructionOverride
-            ?: PersonasAndPrompts.resolveSystemInstruction(settings)
+        val sysInstructionText = if (systemInstructionOverride != null) {
+            if (settings.replyInSelectedLanguage && settings.selectedLanguage != com.example.data.model.AppLanguage.EN) {
+                "$systemInstructionOverride\n\nLanguage preference: Respond clearly and naturally in ${settings.selectedLanguage.aiInstructionName} (${settings.selectedLanguage.nativeLabel})."
+            } else {
+                systemInstructionOverride
+            }
+        } else {
+            PersonasAndPrompts.resolveSystemInstruction(settings)
+        }
         return Firebase.ai.generativeModel(
             modelName = modelOption.modelName,
             generationConfig = generationConfig {

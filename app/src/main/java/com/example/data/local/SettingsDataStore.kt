@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AppLanguage
 import com.example.data.model.GeminiModelOption
 import com.example.data.model.PersonaId
 import com.example.data.model.ThinkingBudget
@@ -33,6 +34,9 @@ class SettingsDataStore(private val context: Context) {
         val DEEP_THINKING_ENABLED = booleanPreferencesKey("deep_thinking_enabled")
         val THINKING_BUDGET = stringPreferencesKey("thinking_budget")
         val VOICE_GENDER = stringPreferencesKey("voice_gender")
+        val SELECTED_LANGUAGE = stringPreferencesKey("selected_language")
+        val REPLY_IN_SELECTED_LANGUAGE = booleanPreferencesKey("reply_in_selected_language")
+        val WEATHER_EFFECTS_ENABLED = booleanPreferencesKey("weather_effects_enabled")
     }
 
     val settingsFlow: Flow<TuningSettings> = context.prismSettingsDataStore.data.map { prefs ->
@@ -48,7 +52,10 @@ class SettingsDataStore(private val context: Context) {
                 ?: "You are a helpful, concise AI assistant tailored to my preferences.",
             deepThinkingEnabled = prefs[Keys.DEEP_THINKING_ENABLED] ?: true,
             thinkingBudget = ThinkingBudget.fromId(prefs[Keys.THINKING_BUDGET]),
-            voiceGender = VoiceGender.fromId(prefs[Keys.VOICE_GENDER])
+            voiceGender = VoiceGender.fromId(prefs[Keys.VOICE_GENDER]),
+            selectedLanguage = AppLanguage.fromCode(prefs[Keys.SELECTED_LANGUAGE]),
+            replyInSelectedLanguage = prefs[Keys.REPLY_IN_SELECTED_LANGUAGE] ?: true,
+            weatherEffectsEnabled = prefs[Keys.WEATHER_EFFECTS_ENABLED] ?: true
         )
     }
 
@@ -86,6 +93,18 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setVoiceGender(gender: VoiceGender) {
         context.prismSettingsDataStore.edit { it[Keys.VOICE_GENDER] = gender.id }
+    }
+
+    suspend fun setSelectedLanguage(language: AppLanguage) {
+        context.prismSettingsDataStore.edit { it[Keys.SELECTED_LANGUAGE] = language.code }
+    }
+
+    suspend fun setReplyInSelectedLanguage(enabled: Boolean) {
+        context.prismSettingsDataStore.edit { it[Keys.REPLY_IN_SELECTED_LANGUAGE] = enabled }
+    }
+
+    suspend fun setWeatherEffectsEnabled(enabled: Boolean) {
+        context.prismSettingsDataStore.edit { it[Keys.WEATHER_EFFECTS_ENABLED] = enabled }
     }
 
     suspend fun isContactsSeeded(userId: String): Boolean {

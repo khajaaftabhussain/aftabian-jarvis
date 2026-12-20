@@ -52,6 +52,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.data.model.AppLanguage
 import com.example.data.model.GeminiModelOption
 import com.example.data.model.PersonasAndPrompts
 import com.example.data.model.StarterPrompt
@@ -72,6 +76,10 @@ fun EmptyWelcomeState(
     isGreetingPlaying: Boolean,
     voiceGender: VoiceGender,
     onSelectVoiceGender: (VoiceGender) -> Unit,
+    selectedLanguage: AppLanguage,
+    replyInSelectedLanguage: Boolean,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onToggleReplyInSelectedLanguage: (Boolean) -> Unit,
     onTapEmblemGreeting: (String) -> Unit,
     onSpeakAction: () -> Unit,
     onSnapClarifyAction: () -> Unit,
@@ -94,18 +102,18 @@ fun EmptyWelcomeState(
     val dateTimeText = remember(nowMillis) {
         SimpleDateFormat("EEE, MMM d • h:mm a", Locale.getDefault()).format(Date(nowMillis))
     }
-    val greeting = remember(nowMillis) {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Good night"
-        }
+    val hourOfDay = remember(nowMillis) {
+        Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     }
-    val localeLabel = remember { Locale.getDefault().displayLanguage.ifBlank { "English" } }
-    val statusLine = remember(activeModel, deepThinkingEnabled, localeLabel) {
+    val greeting = remember(hourOfDay, selectedLanguage) {
+        selectedLanguage.heroGreeting(hourOfDay)
+    }
+    val headline = remember(hourOfDay, selectedLanguage) {
+        selectedLanguage.heroHeadline(hourOfDay)
+    }
+    val statusLine = remember(activeModel, deepThinkingEnabled, selectedLanguage) {
         val thinkTag = if (deepThinkingEnabled) "Deep Thinking" else "Fast"
-        "${activeModel.displayName} • Cloud Memory • $thinkTag • $localeLabel"
+        "${activeModel.displayName} • Cloud Memory • $thinkTag • ${selectedLanguage.label}"
     }
 
     Box(
@@ -152,16 +160,30 @@ fun EmptyWelcomeState(
             BrandEmblemHero(
                 isGreetingPlaying = isGreetingPlaying,
                 onTapGreeting = {
-                    onTapEmblemGreeting("$greeting. I am Aftabian Jarvis, your first-class AI assistant. How can I help you today?")
+                    onTapEmblemGreeting(selectedLanguage.spokenHeroGreeting(hourOfDay))
                 }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            VoicePersonaSwitcher(
-                selected = voiceGender,
-                onSelect = onSelectVoiceGender
-            )
+            // Gold-ringed Male/Female persona switcher paired with compact glassmorphic Language Selector
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VoicePersonaSwitcher(
+                    selected = voiceGender,
+                    onSelect = onSelectVoiceGender,
+                    compact = true
+                )
+                LanguageSelectorPill(
+                    selectedLanguage = selectedLanguage,
+                    replyInSelectedLanguage = replyInSelectedLanguage,
+                    onSelectLanguage = onSelectLanguage,
+                    onToggleReplyInSelectedLanguage = onToggleReplyInSelectedLanguage,
+                    compact = false
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -176,14 +198,18 @@ fun EmptyWelcomeState(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            Text(
-                text = "$greeting, how can I help?",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                textAlign = TextAlign.Center
-            )
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (selectedLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            ) {
+                Text(
+                    text = headline,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    textAlign = TextAlign.Center
+                )
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
