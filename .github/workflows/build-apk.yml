@@ -52,6 +52,16 @@ jobs:
           EOF
           fi
 
+      - name: Ensure placeholder default_web_client_id resource
+        run: |
+          mkdir -p app/src/main/res/values
+          cat << 'EOF' > app/src/main/res/values/jarvis_build_placeholders.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="default_web_client_id" translatable="false">placeholder-web-client-id</string>
+          </resources>
+          EOF
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
