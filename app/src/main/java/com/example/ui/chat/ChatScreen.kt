@@ -46,7 +46,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,6 +96,8 @@ import com.example.ui.components.ToastBanner
 import com.example.ui.components.TopHeaderBar
 import com.example.ui.components.WeatherModal
 import com.example.ui.components.WhatsAppVoiceNoteDialog
+import com.example.feature.devmode.ui.DevModeScreen
+import com.example.feature.worldmonitor.ui.WorldMonitorScreen
 import com.example.ui.screens.CalendarTabScreen
 import com.example.ui.screens.MapsTabScreen
 import com.example.ui.screens.ToolsHubScreen
@@ -126,6 +130,8 @@ fun ChatScreen(
     var voiceNoteDialogOpen by remember { mutableStateOf(false) }
     var voiceNoteRecipientHint by remember { mutableStateOf<String?>(null) }
     var pendingVoiceNoteStart by remember { mutableStateOf(false) }
+    var isDevModeOpen by rememberSaveable { mutableStateOf(false) }
+    var isWorldMonitorOpen by rememberSaveable { mutableStateOf(false) }
 
     val voiceNoteRecorder = remember(context) { VoiceNoteRecorder(context) }
     val vnRecording by voiceNoteRecorder.isRecording.collectAsStateWithLifecycle()
@@ -136,6 +142,11 @@ fun ChatScreen(
     // Read Aloud (TextToSpeech)
     val ttsController = remember(context) { ReadAloudController(context) }
     val speakingMessageId by ttsController.speakingMessageId.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        ttsController.ensureInitialized()
+    }
 
     LaunchedEffect(state.settings.voiceGender) {
         ttsController.setVoiceGender(state.settings.voiceGender)
@@ -442,6 +453,14 @@ fun ChatScreen(
                         }
                         event.key == Key.Escape -> {
                             when {
+                                isDevModeOpen -> {
+                                    isDevModeOpen = false
+                                    true
+                                }
+                                isWorldMonitorOpen -> {
+                                    isWorldMonitorOpen = false
+                                    true
+                                }
                                 state.isVoiceModalOpen -> {
                                     viewModel.setVoiceModalOpen(false)
                                     true
@@ -709,7 +728,9 @@ fun ChatScreen(
                                     if (state.toolsWeatherReport == null && !state.isLoadingWeather) {
                                         viewModel.fetchWeatherForTools("Kochi, Kerala")
                                     }
-                                }
+                                },
+                                onOpenDevMode = { isDevModeOpen = true },
+                                onOpenWorldMonitor = { isWorldMonitorOpen = true }
                             )
                         }
 
@@ -983,6 +1004,18 @@ fun ChatScreen(
             onSearchCity = viewModel::fetchWeatherForTools,
             onUseCurrentLocation = viewModel::fetchWeatherForCurrentLocation,
             onDismiss = { viewModel.setWeatherModalOpen(false) }
+        )
+    }
+
+    if (isDevModeOpen) {
+        DevModeScreen(
+            onClose = { isDevModeOpen = false }
+        )
+    }
+
+    if (isWorldMonitorOpen) {
+        WorldMonitorScreen(
+            onClose = { isWorldMonitorOpen = false }
         )
     }
 }

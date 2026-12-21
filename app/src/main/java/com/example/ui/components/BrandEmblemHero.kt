@@ -33,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -192,12 +191,6 @@ fun BrandEmblemHero(
             Box(
                 modifier = Modifier
                     .size(100.dp)
-                    .shadow(
-                        elevation = 20.dp,
-                        shape = badgeShape,
-                        ambientColor = ChampagneGold.copy(alpha = 0.55f),
-                        spotColor = DesertLavender.copy(alpha = 0.65f)
-                    )
                     .luxuryGlassInteractive(
                         shape = badgeShape,
                         baseColor = if (colors.isDark) Color(0xB8180C38) else colors.surfaceGlass,

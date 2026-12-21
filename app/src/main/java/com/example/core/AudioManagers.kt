@@ -231,7 +231,9 @@ class VoiceDictationController(
 }
 
 class ReadAloudController(context: Context) {
+    private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
+    private var isInitializing = false
     private var isReady = false
     private var activeUtteranceId: String? = null
     private var currentGender: VoiceGender = VoiceGender.FEMALE
@@ -240,36 +242,48 @@ class ReadAloudController(context: Context) {
     private val _speakingMessageId = MutableStateFlow<String?>(null)
     val speakingMessageId: StateFlow<String?> = _speakingMessageId.asStateFlow()
 
-    init {
-        tts = TextToSpeech(context.applicationContext) { status ->
-            isReady = (status == TextToSpeech.SUCCESS)
-            if (isReady) {
-                runCatching { applyVoiceFor(currentLanguage, currentGender) }
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) = Unit
-                    override fun onDone(utteranceId: String?) {
-                        if (utteranceId == null || utteranceId == activeUtteranceId) {
-                            _speakingMessageId.value = null
-                            activeUtteranceId = null
+    /**
+     * Initializes TextToSpeech after the first frame draws so Binder IPC does not stall
+     * Activity startup or trigger SurfaceSyncGroup timeouts.
+     */
+    fun ensureInitialized() {
+        if (tts != null || isInitializing) return
+        isInitializing = true
+        runCatching {
+            tts = TextToSpeech(appContext) { status ->
+                isInitializing = false
+                isReady = (status == TextToSpeech.SUCCESS)
+                if (isReady) {
+                    runCatching { applyVoiceFor(currentLanguage, currentGender) }
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) = Unit
+                        override fun onDone(utteranceId: String?) {
+                            if (utteranceId == null || utteranceId == activeUtteranceId) {
+                                _speakingMessageId.value = null
+                                activeUtteranceId = null
+                            }
                         }
-                    }
 
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        if (utteranceId == null || utteranceId == activeUtteranceId) {
-                            _speakingMessageId.value = null
-                            activeUtteranceId = null
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            if (utteranceId == null || utteranceId == activeUtteranceId) {
+                                _speakingMessageId.value = null
+                                activeUtteranceId = null
+                            }
                         }
-                    }
 
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        if (utteranceId == null || utteranceId == activeUtteranceId) {
-                            _speakingMessageId.value = null
-                            activeUtteranceId = null
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            if (utteranceId == null || utteranceId == activeUtteranceId) {
+                                _speakingMessageId.value = null
+                                activeUtteranceId = null
+                            }
                         }
-                    }
-                })
+                    })
+                }
             }
+        }.onFailure {
+            isInitializing = false
+            isReady = false
         }
     }
 
@@ -432,6 +446,7 @@ class ReadAloudController(context: Context) {
         stop()
         currentLanguage = language
         currentGender = gender
+        ensureInitialized()
         if (!isReady) {
             return SpeechResult(SpeechStatus.NOT_READY, "Text-to-speech is still warming up.")
         }

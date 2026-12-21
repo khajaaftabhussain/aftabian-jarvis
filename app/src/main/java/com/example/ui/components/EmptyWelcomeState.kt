@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -356,12 +355,6 @@ private fun HeroActionChip(
     Row(
         modifier = Modifier
             .height(42.dp)
-            .shadow(
-                elevation = 10.dp,
-                shape = shape,
-                ambientColor = tint.copy(alpha = 0.55f),
-                spotColor = tint.copy(alpha = 0.6f)
-            )
             .luxuryGlassInteractive(
                 shape = shape,
                 baseColor = if (colors.isDark) tint.copy(alpha = 0.14f) else colors.surfaceGlass,
@@ -442,12 +435,6 @@ private fun StarterPromptCard(
 
     Box(
         modifier = modifier
-            .shadow(
-                elevation = 12.dp,
-                shape = shape,
-                ambientColor = glowColor.copy(alpha = 0.4f),
-                spotColor = colors.gold.copy(alpha = 0.35f)
-            )
             .clip(shape)
             .background(if (colors.isDark) tintBrush else SolidColor(colors.surfaceGlass))
             .border(width = 1.4.dp, brush = borderBrush, shape = shape)

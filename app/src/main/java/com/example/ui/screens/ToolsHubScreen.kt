@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
@@ -65,6 +67,8 @@ fun ToolsHubScreen(
     onOpenPresentationMaker: () -> Unit,
     onOpenVoiceChat: () -> Unit,
     onOpenWeather: () -> Unit,
+    onOpenDevMode: () -> Unit = {},
+    onOpenWorldMonitor: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = PrismThemeTokens.colors
@@ -285,6 +289,34 @@ fun ToolsHubScreen(
                 accentSoft = Color(0x2838BDF8),
                 onClick = onOpenWeather,
                 testTag = "tool_card_weather"
+            )
+        }
+
+        // 8. Developer Mode (IDE)
+        item(key = "tool_dev_mode") {
+            ToolHubCard(
+                title = "Developer Mode",
+                badge = "IDE",
+                subtitle = "Code assistant, explainer, debugger, converter, DSA practice & research",
+                icon = Icons.Outlined.Code,
+                accent = Color(0xFF00D9FF),
+                accentSoft = Color(0x2400D9FF),
+                onClick = onOpenDevMode,
+                testTag = "tool_card_dev_mode"
+            )
+        }
+
+        // 9. World Monitor (Globe)
+        item(key = "tool_world_monitor") {
+            ToolHubCard(
+                title = "World Monitor",
+                badge = "3D Globe",
+                subtitle = "Interactive rotating globe with live global news, alerts & weather pins",
+                icon = Icons.Outlined.Public,
+                accent = Color(0xFF168BFF),
+                accentSoft = Color(0x26168BFF),
+                onClick = onOpenWorldMonitor,
+                testTag = "tool_card_world_monitor"
             )
         }
 
